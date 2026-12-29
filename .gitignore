@@ -1,0 +1,30 @@
+# Third-party X-PopUp binaries (copyrighted)
+xpopup/
+xpopup203-8.10/
+
+# Local clinic-specific AHK script
+redtelephone.ahk
+
+# Runtime data & logs
+**/data/
+*.db
+*.db-wal
+*.db-shm
+*.tsv
+*.log
+
+# Build outputs & caches
+build/
+dist/
+target/
+**/target/
+**/__pycache__/
+*.pyc
+*.pyo
+*.spec
+
+# Misc / local agent metadata
+nul
+.agent/
+.env
+.env.*
