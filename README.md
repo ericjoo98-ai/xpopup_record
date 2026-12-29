@@ -2,6 +2,26 @@
 
 *Created by Dr.Joo*
 
+## 바로 다운로드 (단일 포터블 EXE)
+
+별도 설치(Python / Npcap 등) 없이 **EXE 파일 1개만 내려받아 더블클릭**하면 바로 실행됩니다.
+
+| 버전 | 지원 OS | 용량 | 다운로드 |
+|---|---|---|---|
+| **Windows 10 / 11 전용 (64비트)** | Windows 10 / 11 (64-bit, SQLite WAL) | 628 KB | **[XPopupLogger_Rust.exe 바로 다운로드](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_Rust.exe)** |
+| **Windows 7 호환 · 전 OS 공용 (32비트)** | Windows 7 / 8 / 10 / 11 (32/64-bit) | 567 KB | **[XPopupLogger_Win7.exe 바로 다운로드](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_Win7.exe)** |
+
+### 사용 방법
+1. 위 링크에서 사용 중인 PC에 맞는 `.exe` 파일을 다운로드해 원하는 폴더(바탕화면, `C:\XPopupLogger\` 등)에 둡니다.
+2. 더블클릭 후 관리자 권한 확인 창이 뜨면 **[예]**를 클릭합니다.
+3. 우측 하단 **작업 트레이(빨간 말풍선 아이콘)**에 상주하며 기존 X-PopUp의 모든 수발신 내용을 자동 기록합니다.
+   - **최초 1회 실행 시** Windows 로그인 자동 시작이 자동 등록됩니다 (트레이 우클릭 메뉴에서 해제 가능).
+   - **트레이 좌클릭**: 수발신 내역 조회·검색창 열기 / **창 닫기(`X`)**: 트레이로 숨김 (기록 계속 유지) / **트레이 우클릭 → 완전 종료**: 종료
+
+---
+
+## 구성 요소
+
 Windows LAN 메신저 **X-PopUp**(v8.10, TCP 2040)을 위한 2가지 도구를 포함합니다.
 
 1. **X-PopUp 수발신 패킷 자동기록기 & 조회창** (기존 X-PopUp을 그대로 쓰면서 모든 수발신 자동 저장)
