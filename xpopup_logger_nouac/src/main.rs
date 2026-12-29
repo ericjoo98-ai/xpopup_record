@@ -17,7 +17,8 @@ use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 
 use autostart::{
-    compute_default_db_path, enable_autostart, SingleInstanceGuard, RUN_VALUE_NAME,
+    compute_default_db_path, enable_autostart, migrate_legacy_versions, SingleInstanceGuard,
+    RUN_VALUE_NAME,
 };
 use gui::{MAIN_WND_CLASS, WM_SHOW_EXISTING};
 use monitor::UiMonitorHandle;
@@ -99,9 +100,12 @@ fn main() {
 
     let _ = storage.seed_peer_alias_if_empty("192.168.0.125", "5진료실");
 
-    // First-run HKCU Run registration (NO UAC, NO admin needed — same as xpopup.exe!)
+    // Automatically detect & replace legacy XPopupLogger_Rust / XPopupLogger_Win7
+    // (removes XPopupLogger_AutoStart scheduled task & stops running legacy instance),
+    // then register new No-UAC HKCU Run auto-start on first run.
     if !cli_mode && !no_autostart {
-        if storage.get_setting("autostart_configured").is_none() {
+        let migrated = migrate_legacy_versions(!start_in_tray);
+        if migrated || storage.get_setting("autostart_configured").is_none() {
             if enable_autostart(RUN_VALUE_NAME).is_ok() {
                 let _ = storage.set_setting("autostart_configured", "enabled");
             }

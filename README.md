@@ -8,7 +8,7 @@
 
 | 버전 | 지원 OS / 권한 | 용량 | 다운로드 |
 |---|---|---|---|
-| **무권한 범용 버전 (추천 ⭐)** | **Windows 7 / 8 / 10 / 11 (32/64-bit) · 관리자 권한/UAC 불필요** | **460 KB** | **[XPopupLogger_NoUAC.exe 바로 다운로드](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_NoUAC.exe)** |
+| **무권한 범용 버전 (추천 ⭐)** | **Windows 7 / 8 / 10 / 11 (32/64-bit) · 관리자 권한/UAC 불필요** | **518 KB** | **[XPopupLogger_NoUAC.exe 바로 다운로드](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_NoUAC.exe)** |
 | 패킷 감시 버전 (Win10/11) | Windows 10 / 11 (64-bit, 관리자 권한 필요 · 이미지 첨부 추출 지원) | 628 KB | **[XPopupLogger_Rust.exe 바로 다운로드](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_Rust.exe)** |
 | 패킷 감시 버전 (Win7 공용) | Windows 7 / 8 / 10 / 11 (32/64-bit, 관리자 권한 필요 · 이미지 추출 지원) | 567 KB | **[XPopupLogger_Win7.exe 바로 다운로드](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_Win7.exe)** |
 
@@ -17,6 +17,7 @@
 2. 더블클릭하면 **관리자 권한(UAC) 없이 바로 실행**됩니다.
 3. 우측 하단 **작업 트레이(빨간 말풍선 아이콘)**에 상주하며 F9 단축키 없이도 기존 X-PopUp의 모든 수발신 텍스트를 자동 기록합니다.
    - **최초 1회 실행 시** 일반 사용자 자동 시작(`HKCU\...\Run`)이 자동 등록됩니다 (트레이 우클릭 메뉴에서 해제 가능).
+   - **구버전 자동 교체**: 기존 `XPopupLogger_Rust.exe` / `XPopupLogger_Win7.exe`가 실행 중이거나 작업 스케줄러(`XPopupLogger_AutoStart`)에 등록돼 있으면 자동으로 종료·제거 후 새 버전으로 교체합니다.
    - **트레이 좌클릭**: 수발신 내역 조회·검색창 열기 / **창 닫기(`X`)**: 트레이로 숨김 (기록 계속 유지) / **트레이 우클릭 → 완전 종료**: 종료
 
 ---
@@ -26,7 +27,7 @@
 Windows LAN 메신저 **X-PopUp**(v8.10, TCP 2040)을 위한 2가지 도구를 포함합니다.
 
 1. **X-PopUp 수발신 자동기록기 & 조회창** (기존 X-PopUp을 그대로 쓰면서 수발신 자동 저장)
-   - `xpopup_logger_nouac/` — **Rust 무권한 32비트 범용 (추천)** (Windows 7~11, UAC·관리자 권한·로우소켓 없음, ~460 KB 단일 EXE)
+   - `xpopup_logger_nouac/` — **Rust 무권한 32비트 범용 (추천)** (Windows 7~11, UAC·관리자 권한·로우소켓 없음, ~518 KB 단일 EXE)
    - `xpopup_logger_rs/` — **Rust 패킷 감시 64비트** (Windows 10/11, `winsqlite3.dll`, ~628 KB 단일 EXE, 이미지 첨부 추출)
    - `xpopup_logger_win7/` — **Rust 패킷 감시 32비트** (Windows 7~11, 외부 DLL 없음, ~567 KB 단일 EXE)
    - `xpopup_logger/` — **Python 3 표준 라이브러리** 버전 (Tkinter GUI + SQLite WAL)

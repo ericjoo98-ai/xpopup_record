@@ -1,9 +1,14 @@
-//! Normal-user HKCU\...\Run auto-start (NO UAC, NO schtasks.exe, NO admin required)
+//! Normal-user HKCU\...\Run auto-start (NO UAC, NO admin required)
+//! + automatic migration/cleanup of legacy XPopupLogger_Rust / XPopupLogger_Win7 versions
 //! + network-folder local fallback + single-instance guard.
 use std::env;
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::ptr::{null, null_mut};
+use std::thread;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE,
@@ -11,14 +16,24 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE,
-    REG_SZ,
+    RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE,
+    REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, IsWindow, MessageBoxW, PostMessageW, IDYES, MB_ICONINFORMATION, MB_YESNO,
+    SW_HIDE, WM_COMMAND,
+};
 
 pub const RUN_VALUE_NAME: &str = "XPopupLogger_NoUAC";
+pub const LEGACY_TASK_NAME: &str = "XPopupLogger_AutoStart";
+pub const LEGACY_WND_CLASS: &str = "XPopupLoggerMainClass";
+const LEGACY_TRAY_EXIT_ID: usize = 204;
+
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const DRIVE_REMOTE: u32 = 4;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -153,6 +168,158 @@ pub fn disable_autostart(value_name: &str) -> Result<(), String> {
         RegCloseKey(hkey);
     }
     Ok(())
+}
+
+/// Check if the legacy Windows Task Scheduler entry (`XPopupLogger_AutoStart`) exists.
+pub fn legacy_task_exists(task_name: &str) -> bool {
+    Command::new("schtasks.exe")
+        .args(["/Query", "/TN", task_name])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Try deleting the legacy scheduled task directly (works silently if current user has rights).
+fn try_delete_legacy_task_direct(task_name: &str) -> bool {
+    let _ = Command::new("schtasks.exe")
+        .args(["/Delete", "/TN", task_name, "/F"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    !legacy_task_exists(task_name)
+}
+
+/// Check if legacy `XPopupLogger_Rust.exe` / `XPopupLogger_Win7.exe` window is alive.
+fn find_legacy_window() -> windows_sys::Win32::Foundation::HWND {
+    let cls = to_wide(LEGACY_WND_CLASS);
+    unsafe { FindWindowW(cls.as_ptr(), null()) }
+}
+
+/// Try stopping legacy GUI instance politely via its own ID_TRAY_EXIT (204) message.
+/// Returns true if no legacy window remains.
+fn try_close_legacy_window_polite() -> bool {
+    let hwnd = find_legacy_window();
+    if hwnd.is_null() {
+        return true;
+    }
+    unsafe {
+        PostMessageW(hwnd, WM_COMMAND, LEGACY_TRAY_EXIT_ID, 0);
+    }
+    for _ in 0..10 {
+        thread::sleep(Duration::from_millis(80));
+        if unsafe { IsWindow(hwnd) == 0 } {
+            return true;
+        }
+    }
+    // Fallback: try non-elevated taskkill (works if same privilege level)
+    for img in ["XPopupLogger_Rust.exe", "XPopupLogger_Win7.exe"] {
+        let _ = Command::new("taskkill.exe")
+            .args(["/F", "/IM", img])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    thread::sleep(Duration::from_millis(200));
+    find_legacy_window().is_null()
+}
+
+/// Clean any legacy startup shortcuts or HKCU Run values for XPopupLogger_Rust / Win7.
+fn clean_legacy_user_startup_entries() {
+    for legacy_val in ["XPopupLogger_Rust", "XPopupLogger_Win7", "XPopupLogger"] {
+        let _ = disable_autostart(legacy_val);
+    }
+    if let Ok(appdata) = env::var("APPDATA") {
+        let startup = PathBuf::from(appdata)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Start Menu")
+            .join("Programs")
+            .join("Startup");
+        if let Ok(entries) = fs::read_dir(&startup) {
+            for ent in entries.flatten() {
+                let name = ent.file_name().to_string_lossy().to_lowercase();
+                if name.starts_with("xpopuplogger_rust")
+                    || name.starts_with("xpopuplogger_win7")
+                    || name == "xpopuplogger.lnk"
+                    || name == "xpopuplogger.exe"
+                {
+                    let _ = fs::remove_file(ent.path());
+                }
+            }
+        }
+    }
+}
+
+/// Detect and replace legacy `XPopupLogger_Rust.exe` / `XPopupLogger_Win7.exe`:
+/// 1. Cleans user-level Startup shortcuts / legacy HKCU Run keys silently.
+/// 2. If legacy process is running or `XPopupLogger_AutoStart` task exists:
+///    - Attempts silent cleanup first (no UAC if not elevated).
+///    - Only if elevated privileges are required to remove an admin-registered legacy task/process,
+///      prompts the user once (unless `interactive == false`) and runs a one-shot cleanup command.
+/// Returns `true` if any legacy installation was found and cleaned up.
+pub fn migrate_legacy_versions(interactive: bool) -> bool {
+    clean_legacy_user_startup_entries();
+
+    let had_win = !find_legacy_window().is_null();
+    let had_task = legacy_task_exists(LEGACY_TASK_NAME);
+    if !had_win && !had_task {
+        return false;
+    }
+
+    let win_closed = if had_win {
+        try_close_legacy_window_polite()
+    } else {
+        true
+    };
+    let task_deleted = if had_task {
+        try_delete_legacy_task_direct(LEGACY_TASK_NAME)
+    } else {
+        true
+    };
+
+    if win_closed && task_deleted {
+        return true;
+    }
+
+    // Legacy task or process is running at High integrity (admin) — ask once to elevate cleanup
+    if interactive {
+        let msg = to_wide(
+            "기존 패킷 버전(XPopupLogger_Rust / Win7)의 자동 실행 또는 실행 중인 프로세스가 남아 있습니다.\n\n\
+             [예]를 누르면 구버전을 종료하고 기존 시작프로그램 등록을 제거한 뒤\n\
+             새 무권한 버전으로 교체합니다. (관리자 확인 1회 필요)",
+        );
+        let cap = to_wide("구버전 자동 교체 안내");
+        let ans = unsafe {
+            MessageBoxW(null_mut(), msg.as_ptr(), cap.as_ptr(), MB_YESNO | MB_ICONINFORMATION)
+        };
+        if ans == IDYES {
+            let cmd_args = format!(
+                "/c schtasks /Delete /TN \"{}\" /F & taskkill /F /IM XPopupLogger_Rust.exe & taskkill /F /IM XPopupLogger_Win7.exe",
+                LEGACY_TASK_NAME
+            );
+            let w_verb = to_wide("runas");
+            let w_cmd = to_wide("cmd.exe");
+            let w_args = to_wide(&cmd_args);
+            unsafe {
+                ShellExecuteW(
+                    null_mut(),
+                    w_verb.as_ptr(),
+                    w_cmd.as_ptr(),
+                    w_args.as_ptr(),
+                    null(),
+                    SW_HIDE,
+                );
+            }
+            // Wait briefly for elevated cleanup to complete
+            for _ in 0..20 {
+                thread::sleep(Duration::from_millis(150));
+                if find_legacy_window().is_null() && !legacy_task_exists(LEGACY_TASK_NAME) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    !legacy_task_exists(LEGACY_TASK_NAME) && find_legacy_window().is_null()
 }
 
 pub struct SingleInstanceGuard {
