@@ -45,11 +45,42 @@
 
 ---
 
+## X-PopUp CLI 메시지 송신기 (`xpopup_send.py`)
+
+GUI 클릭이나 마우스 매크로 없이 **명령줄(CLI)에서 TCP 2040으로 X-PopUp 팝업 메시지를 직접 발송**할 수 있습니다. (Python 3 표준 라이브러리만 사용, 별도 설치 불필요)
+
+### 빠른 실행
+- 필수 파일: [xpopup_send.py](xpopup_send.py) + [rawcap_20260218_213734_983527_S2_blob.bin](rawcap_20260218_213734_983527_S2_blob.bin) (같은 폴더에 위치)
+
+```powershell
+# 기본 텍스트 발송
+python xpopup_send.py 192.168.0.125 -m "안녕하세요 테스트입니다" --nick "5진료실" --cn "DR5JOO"
+
+# 줄바꿈·특수문자 포함 본문 발송 (UTF-8 파일, AHK/서버 연동 권장)
+python xpopup_send.py 192.168.0.125 --message-file message.txt --nick "알림서버" --cn "NOTISERVER"
+```
+
+| 주요 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `target` | `127.0.0.1` | 대상 PC IP 또는 호스트명 |
+| `-m`, `--message` | (택1 필수) | 전송할 메시지 |
+| `--message-file` | (택1 필수) | UTF-8 메시지 파일 경로 (줄바꿈·따옴표 안전 전달) |
+| `--nick` | `AI발신전용(답장인식불가)` | 발신자 닉네임 (한글 CP949) |
+| `--cn` | `AI-SENDER` | 발신자 PC명 (ASCII) |
+| `--port` | `2040` | 대상 X-PopUp TCP 포트 |
+
+- 종료 코드: `0`(전송 성공 — `SMP-ACK`/`recvok` 수신) / `1`(실패)
+- 상세 프로토콜 구조, 바이너리 오프셋, 문제 해결은 **[CLI 상세 가이드 (docs/CLI_GUIDE.md)](docs/CLI_GUIDE.md)** 를 참고하세요.
+
+---
+
 ## 소스 구성 및 빌드 참고
 
 | 폴더 / 파일 | 설명 |
 |---|---|
-| `xpopup_logger_nouac/` | **메인 버전 (무권한 · Win7~11 32비트 공용 Rust 소스)** — `build_nouac.bat`으로 빌드 |
+| `xpopup_logger_nouac/` | **메인 수발신 기록기 (무권한 · Win7~11 32비트 공용 Rust 소스)** — `build_nouac.bat`으로 빌드 |
 | `releases/XPopupLogger_NoUAC.exe` | 바로 실행 가능한 배포용 단일 EXE |
-| `xpopup_send.py` | X-PopUp TCP 2040 프로토콜 CLI 메시지 송신기 (참고용) |
+| `xpopup_send.py` | **X-PopUp CLI 메시지 송신기** (`rawcap_..._S2_blob.bin` 템플릿 기반) |
+| `port_scanner.py` | LAN 내 X-PopUp(TCP 2040) 피어 스캐너 |
+| `docs/CLI_GUIDE.md` | CLI 송신기 상세 옵션·프로토콜·트러블슈팅 문서 |
 | `xpopup_logger_rs/`, `xpopup_logger_win7/`, `xpopup_logger/` | 패킷 감시 방식 실험/참고 소스 |
