@@ -34,10 +34,13 @@ fn fnv1a_hex(parts: &[&str]) -> String {
     format!("{:016x}", hash)
 }
 
-/// Parse X-PopUp window title such as:
+/// Parse X-PopUp window title in all observed formats:
 ///   "5진료실테스트 [127.0.0.1] 08:27:22"
-///   "5진료실 [192.168.0.125]"
+///   "5진료실[192.168.0.125]"
+///   "[내과] 5진료실 [192.168.0.125] 12:50:00"
+///   "[192.168.0.125] 5진료실"
 ///   "전송 - 5진료실 [192.168.0.125]"
+///   "192.168.0.125 (5진료실)"
 /// Returns (peer_name, peer_ip).
 pub fn parse_xpopup_title(title: &str) -> (String, String) {
     let trimmed = title.trim();
@@ -46,29 +49,61 @@ pub fn parse_xpopup_title(title: &str) -> (String, String) {
     }
 
     let mut ip = String::new();
-    let mut before_bracket = trimmed;
+    let mut remainder = trimmed.to_string();
 
-    if let (Some(lb), Some(rb)) = (trimmed.find('['), trimmed.find(']')) {
-        if rb > lb + 1 {
-            let inside = trimmed[lb + 1..rb].trim();
-            if looks_like_ipv4(inside) {
-                ip = inside.to_string();
-                before_bracket = trimmed[..lb].trim();
+    // Scan every [...] bracket pair to locate an IPv4 address (handles multiple brackets too)
+    let bytes = trimmed.as_bytes();
+    let mut pos = 0;
+    while pos < bytes.len() {
+        if let Some(rel_lb) = trimmed[pos..].find('[') {
+            let lb = pos + rel_lb;
+            if let Some(rel_rb) = trimmed[lb + 1..].find(']') {
+                let rb = lb + 1 + rel_rb;
+                let inside = trimmed[lb + 1..rb].trim();
+                if looks_like_ipv4(inside) {
+                    ip = inside.to_string();
+                    let before = trimmed[..lb].trim();
+                    let after = trimmed[rb + 1..].trim();
+                    // Strip trailing HH:MM:SS from `after`
+                    let after_clean = strip_trailing_hms(after);
+                    remainder = if !before.is_empty() {
+                        before.to_string()
+                    } else {
+                        after_clean
+                    };
+                    break;
+                }
+                pos = rb + 1;
+                continue;
             }
         }
+        break;
     }
 
-    let mut name = before_bracket.to_string();
-    // Strip trailing HH:MM:SS if no bracket was present
+    // Fallback: handle "192.168.0.125 (5진료실)" or plain IP without brackets
     if ip.is_empty() {
-        let parts: Vec<&str> = name.split_whitespace().collect();
-        if let Some(last) = parts.last() {
-            if last.len() == 8 && last.as_bytes()[2] == b':' && last.as_bytes()[5] == b':' {
-                name = parts[..parts.len() - 1].join(" ");
+        let cleaned = strip_trailing_hms(trimmed);
+        if looks_like_ipv4(&cleaned) {
+            return (String::new(), cleaned);
+        }
+        if let Some((left, right)) = cleaned.split_once('(') {
+            let left_t = left.trim();
+            let right_t = right.trim_end_matches(')').trim();
+            if looks_like_ipv4(left_t) {
+                ip = left_t.to_string();
+                remainder = right_t.to_string();
+            } else if looks_like_ipv4(right_t) {
+                ip = right_t.to_string();
+                remainder = left_t.to_string();
+            } else {
+                remainder = cleaned;
             }
+        } else {
+            remainder = cleaned;
         }
     }
 
+    let mut name = remainder.trim().to_string();
     for prefix in [
         "X-PopUp - ",
         "X-PopUp ",
@@ -84,7 +119,25 @@ pub fn parse_xpopup_title(title: &str) -> (String, String) {
         }
     }
 
+    // Avoid treating raw IP as a nickname
+    if looks_like_ipv4(&name) {
+        if ip.is_empty() {
+            ip = name;
+        }
+        name = String::new();
+    }
+
     (name, ip)
+}
+
+fn strip_trailing_hms(s: &str) -> String {
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if let Some(last) = parts.last() {
+        if last.len() == 8 && last.as_bytes()[2] == b':' && last.as_bytes()[5] == b':' {
+            return parts[..parts.len() - 1].join(" ");
+        }
+    }
+    s.trim().to_string()
 }
 
 fn looks_like_ipv4(s: &str) -> bool {
@@ -600,6 +653,26 @@ mod tests {
         assert_eq!(
             parse_xpopup_title("5진료실테스트 [127.0.0.1] 08:27:22"),
             ("5진료실테스트".to_string(), "127.0.0.1".to_string())
+        );
+        assert_eq!(
+            parse_xpopup_title("5진료실별명[192.168.0.125]"),
+            ("5진료실별명".to_string(), "192.168.0.125".to_string())
+        );
+        assert_eq!(
+            parse_xpopup_title("[내과] 5진료실 [192.168.0.125] 12:50:00"),
+            ("[내과] 5진료실".to_string(), "192.168.0.125".to_string())
+        );
+        assert_eq!(
+            parse_xpopup_title("[192.168.0.125] 5진료실 12:50:00"),
+            ("5진료실".to_string(), "192.168.0.125".to_string())
+        );
+        assert_eq!(
+            parse_xpopup_title("192.168.0.125[192.168.0.125]"),
+            (String::new(), "192.168.0.125".to_string())
+        );
+        assert_eq!(
+            parse_xpopup_title("192.168.0.63 (3진료실)"),
+            ("3진료실".to_string(), "192.168.0.63".to_string())
         );
         assert_eq!(
             parse_xpopup_title("전송 - 5진료실 [192.168.0.125]"),

@@ -10,7 +10,7 @@
 
 아래 파일 **1개만 내려받아 더블클릭**하면 바로 실행됩니다. (Python · 드라이버 설치 불필요)
 
-- **[XPopupLogger_NoUAC.exe 바로 다운로드 (518 KB)](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_NoUAC.exe)**
+- **[XPopupLogger_NoUAC.exe 바로 다운로드 (523 KB)](https://github.com/ericjoo98-ai/xpopup_record/raw/main/releases/XPopupLogger_NoUAC.exe)**
 - **지원 OS**: Windows 7 / 8 / 10 / 11 (32비트 · 64비트 모두 지원)
 - **실행 권한**: **일반 사용자 권한 (관리자 권한 / UAC 불필요)**
 
@@ -36,7 +36,8 @@
 ## 주요 기능
 
 - **F9 단축키 불필요**: 평소처럼 X-PopUp으로 메시지를 보내고 받기만 하면 수신(`TRecvForm`)·발신(`TSendForm`) 내용이 모두 자동 기록됩니다. (`ESC` 또는 창 닫기 `X`로 취소한 작성창은 저장 제외)
-- **초경량 네이티브 실행**: Rust + Win32 네이티브 GUI(`맑은 고딕`), 단일 파일 **518 KB**, 메모리 약 **12 MB**, 외부 DLL 의존성 없음
+- **초경량 네이티브 실행**: Rust + Win32 네이티브 GUI(`맑은 고딕`), 단일 파일 **523 KB**, 메모리 약 **12 MB**, 외부 DLL 의존성 없음
+- **X-PopUp 별명 자동 연동**: `HKCU\Software\XWinPoP\ConnectNameLIST` 및 창 제목에서 X-PopUp 별명을 자동 동기화해 **`IP (X-PopUp 별명)`** 형태(예: `192.168.0.125 (5진료실)`)로 표시합니다.
 - **검색 및 내보내기**: 구분(수신/발신), 기간(오늘/7일/30일/전체), 키워드 실시간 검색, 본문 복사, 상대방 별칭 설정, Excel 호환 CSV 내보내기(UTF-8 BOM)
 - **포터블 저장 & 공유 폴더 안전장치**:
   - 로컬 폴더 실행 시 실행 파일 옆 `data\xpopup_history.tsv`에 포터블 저장

@@ -426,8 +426,8 @@ impl AppState {
                 new_sel = Some(idx);
             }
             let dir_kr = if r.direction == "IN" { "수신" } else { "발신" };
-            let peer_txt = if r.peer_display != r.peer_ip {
-                format!("{} ({})", r.peer_display, r.peer_ip)
+            let peer_txt = if !r.peer_display.is_empty() && r.peer_display != r.peer_ip {
+                format!("{} ({})", r.peer_ip, r.peer_display)
             } else {
                 r.peer_ip.clone()
             };
@@ -491,8 +491,8 @@ impl AppState {
         };
 
         let dir_kr = if row.direction == "IN" { "수신" } else { "발신" };
-        let peer_desc = if row.peer_display != row.peer_ip {
-            format!("{} ({})", row.peer_display, row.peer_ip)
+        let peer_desc = if !row.peer_display.is_empty() && row.peer_display != row.peer_ip {
+            format!("{} ({})", row.peer_ip, row.peer_display)
         } else {
             row.peer_ip.clone()
         };
@@ -600,7 +600,7 @@ impl AppState {
 
             MoveWindow(self.listview, pad, body_top, inner_w, list_h, 1);
 
-            let fixed_cols = 142 + 52 + 150 + 135 + 52 + 24;
+            let fixed_cols = 142 + 52 + 205 + 125 + 52 + 24;
             let preview_w = (inner_w - fixed_cols).max(160);
             SendMessageW(self.listview, LVM_SETCOLUMNWIDTH, 5, preview_w as LPARAM);
 
@@ -953,6 +953,7 @@ unsafe extern "system" fn main_wnd_proc(
                     DestroyWindow(hwnd);
                 }
                 ID_BTN_REFRESH => {
+                    state.storage.sync_from_xpopup_registry();
                     state.refresh_list();
                 }
                 ID_BTN_RESET => {
@@ -1208,10 +1209,10 @@ pub fn run_gui(
         let col_defs = [
             ("시간", 142, LVCFMT_LEFT),
             ("구분", 52, LVCFMT_CENTER),
-            ("상대방", 150, LVCFMT_LEFT),
-            ("발신자", 135, LVCFMT_LEFT),
+            ("상대방 (IP / 별명)", 205, LVCFMT_LEFT),
+            ("발신자", 125, LVCFMT_LEFT),
             ("유형", 52, LVCFMT_CENTER),
-            ("내용 미리보기", 380, LVCFMT_LEFT),
+            ("내용 미리보기", 335, LVCFMT_LEFT),
         ];
         for (idx, (name, width, fmt)) in col_defs.iter().enumerate() {
             let mut w_name = to_wide(name);

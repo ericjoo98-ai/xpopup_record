@@ -3,9 +3,13 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
 use std::sync::Mutex;
 
-use windows_sys::Win32::Foundation::SYSTEMTIME;
+use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, SYSTEMTIME};
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, REG_SZ,
+};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 #[derive(Debug, Clone)]
@@ -241,12 +245,100 @@ impl MessageStorage {
             }
         }
 
-        Ok(Self {
+        let store = Self {
             inner: Mutex::new(inner),
             db_path,
             peers_path,
             settings_path,
-        })
+        };
+        store.sync_from_xpopup_registry();
+        Ok(store)
+    }
+
+    /// Read X-PopUp's own `HKCU\Software\XWinPoP\ConnectNameLIST` registry map
+    /// (IP / PC name -> X-PopUp nickname) and merge into `peers.last_nick`
+    /// without overwriting any user-edited `alias`.
+    pub fn sync_from_xpopup_registry(&self) -> usize {
+        let subkey: Vec<u16> = r"Software\XWinPoP\ConnectNameLIST"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        unsafe {
+            let mut hkey: HKEY = null_mut();
+            if RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                KEY_QUERY_VALUE,
+                &mut hkey,
+            ) != ERROR_SUCCESS
+            {
+                return 0;
+            }
+            let mut idx: u32 = 0;
+            let mut name_buf = vec![0u16; 256];
+            let mut data_buf = vec![0u8; 1024];
+            loop {
+                let mut name_len = name_buf.len() as u32;
+                let mut data_len = data_buf.len() as u32;
+                let mut val_type: u32 = 0;
+                let rc = RegEnumValueW(
+                    hkey,
+                    idx,
+                    name_buf.as_mut_ptr(),
+                    &mut name_len,
+                    null_mut(),
+                    &mut val_type,
+                    data_buf.as_mut_ptr(),
+                    &mut data_len,
+                );
+                if rc == ERROR_NO_MORE_ITEMS {
+                    break;
+                }
+                idx += 1;
+                if rc != ERROR_SUCCESS || val_type != REG_SZ {
+                    continue;
+                }
+                let key_str = String::from_utf16_lossy(&name_buf[..name_len as usize])
+                    .trim()
+                    .to_string();
+                let u16_len = (data_len as usize) / 2;
+                let mut wdata = Vec::with_capacity(u16_len);
+                for chunk in data_buf[..u16_len * 2].chunks_exact(2) {
+                    let ch = u16::from_le_bytes([chunk[0], chunk[1]]);
+                    if ch == 0 {
+                        break;
+                    }
+                    wdata.push(ch);
+                }
+                let val_str = String::from_utf16_lossy(&wdata).trim().to_string();
+                if !key_str.is_empty() && !val_str.is_empty() && key_str != val_str {
+                    pairs.push((key_str, val_str));
+                }
+            }
+            RegCloseKey(hkey);
+        }
+
+        if pairs.is_empty() {
+            return 0;
+        }
+        let mut guard = self.inner.lock().unwrap();
+        let mut updated = 0usize;
+        for (k, nick) in pairs {
+            let entry = guard.peers.entry(k.clone()).or_insert_with(|| PeerRow {
+                ip: k,
+                ..Default::default()
+            });
+            if entry.last_nick != nick {
+                entry.last_nick = nick;
+                updated += 1;
+            }
+        }
+        if updated > 0 {
+            let _ = self.flush_peers(&guard.peers);
+        }
+        updated
     }
 
     fn peer_display_of(peers: &HashMap<String, PeerRow>, peer_ip: &str) -> String {
@@ -256,6 +348,17 @@ impl MessageStorage {
             }
             if !p.last_nick.is_empty() {
                 return p.last_nick.clone();
+            }
+        }
+        // Case-insensitive fallback (e.g. "dr5joo" vs "DR5JOO" in ConnectNameLIST)
+        for (k, p) in peers {
+            if k.eq_ignore_ascii_case(peer_ip) {
+                if !p.alias.is_empty() {
+                    return p.alias.clone();
+                }
+                if !p.last_nick.is_empty() {
+                    return p.last_nick.clone();
+                }
             }
         }
         peer_ip.to_string()
@@ -344,6 +447,7 @@ impl MessageStorage {
             dedup_key: msg.dedup_key.clone(),
         });
 
+        let mut need_reg_sync = false;
         if !msg.peer_ip.is_empty() && !msg.peer_name.is_empty() && msg.peer_ip != msg.peer_name {
             let entry = guard
                 .peers
@@ -356,6 +460,15 @@ impl MessageStorage {
                 entry.last_nick = msg.peer_name.clone();
                 let _ = self.flush_peers(&guard.peers);
             }
+        } else if !msg.peer_ip.is_empty()
+            && Self::peer_display_of(&guard.peers, &msg.peer_ip) == msg.peer_ip
+        {
+            need_reg_sync = true;
+        }
+        drop(guard);
+
+        if need_reg_sync {
+            self.sync_from_xpopup_registry();
         }
 
         Ok(Some(row_id))
